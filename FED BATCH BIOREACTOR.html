@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fed-batch bioreactor simulator</title>
+<meta name="claude:search" content="An interactive simulator of a fed-batch bioreactor growing CHO cells that make a monoclonal antibody. You choose a feeding strategy, temperature shift and oxygen transfer, then watch an animated vessel and charts of cell density, viability, glucose, lactate, antibody titer and dissolved oxygen over a 14-day run. It looks like a clean process-engineering dashboard with a deep wine header and phenol-red culture media.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f4,#111214);--panel:light-dark(#ffffff,#1b1c1f);--ink:light-dark(#1b1a1d,#ecebee);--mute:light-dark(#625f66,#a29fa7);--line:light-dark(#e2dfe0,#2e2d31);--grid:light-dark(#ecebe9,#26262a);--soft:light-dark(#f1eeee,#232327);--band:light-dark(#4f1430,#3a0f24);--rose:light-dark(#c8335f,#f0668e);--vcd:light-dark(#2f8a57,#5fcb8c);--glc:light-dark(#2a62c4,#6f9cf5);--lac:light-dark(#b0700f,#e9a948);--tit:light-dark(#7a3fb0,#b98af0);--do:light-dark(#11828f,#4fc6d3);--base:light-dark(#9a979c,#77747a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+canvas{display:block;width:100%}
+.num{font-variant-numeric:tabular-nums}
+button,select{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--rose);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band);color:#f7eef2;padding:34px 0 26px}
+.top h1{font-size:clamp(32px,5vw,48px);font-weight:800;letter-spacing:-.015em}
+.top p{margin:12px 0 0;max-width:66ch;color:#e4c9d4;font-size:17px}
+.top .tag{font-size:13px;color:#c99db0;margin-top:10px}
+.top .tag b{color:#f7eef2;font-weight:600}
+.scen{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.scen button{background:transparent;color:#f7eef2;border-color:#8a4a66}
+.scen button[aria-pressed=true]{background:#f7eef2;color:var(--band);border-color:#f7eef2;font-weight:600}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>Fed-batch bioreactor simulator</h1>
+    <p>Chinese hamster ovary (CHO) cells making a monoclonal antibody over a 14-day run. Choose how to feed, cool and aerate the culture, and see what it does to cell growth, metabolism and the final antibody yield.</p>
+    <div class="tag"><b>Simplified, illustrative model.</b> Rates are typical textbook values, not fitted to any real process.</div>
+    <div class="scen" id="scen" role="group" aria-label="Scenarios"></div>
+  </div>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;margin-top:22px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.vessel svg{width:100%;height:auto;display:block}
+.play{display:flex;gap:10px;align-items:center;margin-top:6px}
+.play button{min-width:92px;background:var(--rose);color:#fff;border-color:var(--rose);font-weight:600}
+.play input{flex:1;accent-color:var(--rose);height:28px}
+.dayl{font-size:15px;font-weight:600;min-width:4.5em;text-align:end}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border-radius:10px;overflow:hidden;margin-top:12px}
+.read div{background:var(--panel);padding:8px 10px}
+.read span{display:block;font-size:12px;color:var(--mute)}
+.read b{font-size:18px;font-weight:600}
+.read i{font-style:normal;font-size:12px;color:var(--mute);font-weight:400}
+</style>
+<main class="wrap main">
+  <section class="card vessel" aria-label="Animated bioreactor">
+    <svg id="vsl" viewBox="0 0 300 360" role="img" aria-label="Bioreactor vessel showing liquid volume, cell density, stirring and aeration">
+      <defs><clipPath id="inner"><rect x="78" y="70" width="144" height="262" rx="18"/></clipPath></defs>
+      <rect id="jacket" x="66" y="96" width="168" height="248" rx="24" fill="none" stroke="#e0674a" stroke-width="8" opacity=".55"/>
+      <rect x="74" y="62" width="152" height="274" rx="22" fill="none" stroke="#9aa3aa" stroke-width="3"/>
+      <g clip-path="url(#inner)">
+        <rect id="liq" x="78" y="200" width="144" height="140" fill="#f3a9c1"/>
+        <g id="cells"></g><g id="bub"></g>
+      </g>
+      <rect x="62" y="50" width="176" height="16" rx="4" fill="#8b949b"/>
+      <line x1="150" y1="20" x2="150" y2="300" stroke="#6b747b" stroke-width="4"/>
+      <rect x="140" y="12" width="20" height="14" rx="3" fill="#6b747b"/>
+      <g id="imp1"><rect x="110" y="292" width="80" height="12" rx="3" fill="#6b747b"/></g>
+      <g id="imp2"><rect x="110" y="232" width="80" height="12" rx="3" fill="#6b747b"/></g>
+      <path d="M118 326 h64" stroke="#6b747b" stroke-width="3"/>
+      <line x1="200" y1="44" x2="200" y2="250" stroke="#5a6268" stroke-width="5" stroke-linecap="round"/>
+      <line x1="214" y1="44" x2="214" y2="270" stroke="#5a6268" stroke-width="5" stroke-linecap="round"/>
+      <text x="232" y="160" font-size="11" fill="currentColor">DO probe</text>
+      <text x="232" y="176" font-size="11" fill="currentColor">Temp probe</text>
+      <rect x="14" y="10" width="40" height="56" rx="6" fill="none" stroke="#9aa3aa" stroke-width="2.5"/>
+      <rect id="feedliq" x="17" y="28" width="34" height="35" rx="3" fill="#f6c7d6"/>
+      <text x="34" y="82" font-size="11" text-anchor="middle" fill="currentColor">Feed</text>
+      <path id="tube" d="M34 10 V2 H96 V56" fill="none" stroke="#9aa3aa" stroke-width="3"/>
+      <text x="150" y="354" font-size="11" text-anchor="middle" fill="currentColor">Sparger</text>
+    </svg>
+    <div class="play"><button id="playb">Play run</button><input type="range" id="day" min="0" max="14" step="0.05" value="14" aria-label="Day of run"><span class="dayl num" id="dayl">Day 14</span></div>
+    <div class="read" id="read"></div>
+  </section>
+
+  <style>
+  .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .kpi{background:var(--panel);padding:12px 14px}
+  .kpi span{display:block;font-size:13px;color:var(--mute)}
+  .kpi b{font-size:clamp(22px,3vw,30px);font-weight:700;letter-spacing:-.01em}
+  .kpi small{display:block;font-size:12px;min-height:1.3em;color:var(--mute)}
+  .kpi small.up{color:var(--vcd)}.kpi small.dn{color:var(--rose)}
+  .kpi.hero b{color:var(--tit)}
+  .cmp{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+  .cmp p{margin:0;font-size:14px;color:var(--mute)}
+  .cmp p i{display:inline-block;width:18px;border-top:2px dashed var(--base);vertical-align:middle;margin-right:6px}
+  .charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  @media(max-width:560px){.charts{grid-template-columns:minmax(0,1fr)}}
+  .ch h3{font-size:15px;font-weight:600;margin-bottom:6px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .ch h3 small{font-weight:400;color:var(--mute);font-size:12px}
+  .ch canvas{height:190px}
+  #warn{display:none;margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--soft);border-left:4px solid var(--rose);font-size:14px}
+  </style>
+  <section>
+    <div class="kpis">
+      <div class="kpi hero"><span>Final antibody titer</span><b class="num" id="k-tit">–</b><small id="d-tit"></small></div>
+      <div class="kpi"><span>Antibody per 2,000 L batch</span><b class="num" id="k-kg">–</b><small id="d-kg"></small></div>
+      <div class="kpi"><span>Peak viable cell density</span><b class="num" id="k-pk">–</b><small id="d-pk"></small></div>
+      <div class="kpi"><span>Integral of viable cells</span><b class="num" id="k-iv">–</b><small id="d-iv"></small></div>
+      <div class="kpi"><span>Viability at harvest</span><b class="num" id="k-via">–</b><small id="d-via"></small></div>
+      <div class="kpi"><span>Peak lactate</span><b class="num" id="k-lac">–</b><small id="d-lac"></small></div>
+    </div>
+    <div class="cmp"><button id="pin">Pin this run for comparison</button><button id="unpin" disabled>Clear comparison</button><p id="pinnote">Pin a run, change a setting, and the pinned run stays as a dashed line.</p></div>
+    <div id="warn" role="status"></div>
+    <div class="charts">
+      <div class="card ch"><h3>Viable cell density <small>million cells/mL</small></h3><canvas id="c-vcd"></canvas></div>
+      <div class="card ch"><h3>Viability <small>% live cells</small></h3><canvas id="c-via"></canvas></div>
+      <div class="card ch"><h3>Glucose and lactate <small>g/L</small></h3><canvas id="c-gl"></canvas></div>
+      <div class="card ch"><h3>Antibody titer <small>g/L</small></h3><canvas id="c-tit"></canvas></div>
+      <div class="card ch"><h3>Dissolved oxygen and agitation <small>%</small></h3><canvas id="c-do"></canvas></div>
+      <div class="card ch"><h3>Culture volume <small>% of starting volume · tank limit 160%</small></h3><canvas id="c-v"></canvas></div>
+    </div>
+  </section>
+</main>
+
+<style>
+.set{margin-top:20px}
+.set>h2{font-size:22px;font-weight:700;margin-bottom:14px}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:22px}
+.grp h3{font-size:15px;font-weight:700;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid var(--rose)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--soft);border-radius:10px;padding:4px;margin-bottom:10px}
+.seg button{border:0;background:transparent;min-height:38px;font-size:14px;border-radius:7px;padding:0 6px}
+.seg button[aria-pressed=true]{background:var(--panel);box-shadow:0 1px 3px #0002;font-weight:600}
+.sl{margin-bottom:8px}
+.sl label{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.sl label b{color:var(--ink);font-weight:600}
+.sl input{width:100%;accent-color:var(--rose);height:28px}
+.sl.off{opacity:.4}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;font-size:15px;cursor:pointer}
+.tg input{appearance:none;width:40px;height:24px;border-radius:12px;background:var(--line);position:relative;margin:0;cursor:pointer;flex:none}
+.tg input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.tg input:checked{background:var(--rose)}
+.tg input:checked::after{transform:translateX(16px)}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 0}
+</style>
+<section class="wrap set card" aria-label="Process settings">
+  <h2>Process settings</h2>
+  <div class="groups">
+    <div class="grp">
+      <h3>Feeding</h3>
+      <div class="seg" id="mode" role="group" aria-label="Feeding strategy"><button data-v="batch">Batch</button><button data-v="bolus">Daily bolus</button><button data-v="cont">Continuous</button><button data-v="ctrl">Glucose control</button></div>
+      <div class="sl" id="w-feed"><label for="feed">Feed volume per day <b id="v-feed"></b></label><input type="range" id="feed" min="1" max="8" step="0.5"></div>
+      <div class="sl" id="w-gset"><label for="gset">Glucose setpoint <b id="v-gset"></b></label><input type="range" id="gset" min="1" max="6" step="0.5"></div>
+      <div class="sl" id="w-feedG"><label for="feedG">Glucose in feed <b id="v-feedG"></b></label><input type="range" id="feedG" min="50" max="200" step="10"></div>
+      <div class="sl" id="w-feedStart"><label for="feedStart">First feed <b id="v-feedStart"></b></label><input type="range" id="feedStart" min="1" max="7" step="1"></div>
+    </div>
+    <div class="grp">
+      <h3>Temperature</h3>
+      <label class="tg">Shift to a lower temperature<input type="checkbox" id="shift"></label>
+      <div class="sl" id="w-shiftDay"><label for="shiftDay">Shift on <b id="v-shiftDay"></b></label><input type="range" id="shiftDay" min="2" max="10" step="1"></div>
+      <div class="sl" id="w-Tshift"><label for="Tshift">Shifted temperature <b id="v-Tshift"></b></label><input type="range" id="Tshift" min="31" max="36" step="0.5"></div>
+      <p class="hint">Cooler cells divide more slowly but make more antibody per cell and produce less lactate.</p>
+    </div>
+    <div class="grp">
+      <h3>Oxygen transfer</h3>
+      <div class="sl"><label for="kla"><span>Maximum k<sub>L</sub>a</span> <b id="v-kla"></b></label><input type="range" id="kla" min="4" max="80" step="1"></div>
+      <label class="tg">Enrich sparge gas with pure O₂<input type="checkbox" id="o2"></label>
+      <p class="hint">k<sub>L</sub>a is how fast oxygen moves from bubbles into the liquid. Large tanks have lower maximum k<sub>L</sub>a, a classic scale-up problem.</p>
+    </div>
+    <div class="grp">
+      <h3>Starting conditions</h3>
+      <div class="sl"><label for="X0">Seeding density <b id="v-X0"></b></label><input type="range" id="X0" min="0.2" max="1.5" step="0.1"></div>
+      <div class="sl"><label for="G0">Starting glucose <b id="v-G0"></b></label><input type="range" id="G0" min="2" max="10" step="0.5"></div>
+      <div class="sl"><label for="days">Run length <b id="v-days"></b></label><input type="range" id="days" min="8" max="18" step="1"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.how{background:var(--band);color:#f7eef2;margin-top:28px;padding:32px 0 40px}
+.how h2{font-size:26px;margin-bottom:16px}
+.how ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:22px}
+.how li{border-top:2px solid #8a4a66;padding-top:12px;color:#e4c9d4;font-size:15px}
+.how li b{display:block;color:#fff;font-weight:600;margin-bottom:4px}
+.how details{margin-top:28px;color:#e4c9d4;font-size:15px}
+.how summary{cursor:pointer;color:#fff;font-weight:600;min-height:44px;display:flex;align-items:center}
+.how details ul{display:block}
+.how details li{border:0;padding:4px 0}
+.how code{color:#fff}
+</style>
+<section class="how">
+  <div class="wrap">
+    <h2>What to try</h2>
+    <ul>
+      <li><b>Batch vs. fed-batch</b>Without feeding, glucose runs out around day 5 and the culture crashes. Daily feeds keep the cells alive and nearly quadruple the titer.</li>
+      <li><b>Add a temperature shift</b>Cool to 33 °C on day 5. Peak cell density drops, yet titer rises, because each cell makes more antibody for longer.</li>
+      <li><b>Shift too early</b>Move the shift to day 2. The culture never builds enough cells, and titer falls.</li>
+      <li><b>Hit the oxygen limit</b>Use the scale-up scenario. Dissolved oxygen crashes at about 5 million cells/mL. Switch on O₂ enrichment to rescue it.</li>
+      <li><b>Overfeed</b>Raise the feed to 8% a day. Glucose piles up, the tank hits its volume limit, and titer barely moves.</li>
+    </ul>
+    <details>
+      <summary>Model equations</summary>
+      <ul>
+        <li>Growth: <code>μ = μmax · f(T) · G/(Ks+G) · Ki/(Ki+L) · DO/(K_DO+DO) · (1 − X/Xmax)</code>, with μmax = 0.8 per day at 37 °C.</li>
+        <li>Death: base rate plus terms for glucose starvation, lactate above 2.5 g/L, low oxygen and culture age; slower at lower temperature.</li>
+        <li>Glucose uptake: <code>qG = μ/Y + m</code> (growth plus maintenance). Lactate is made in proportion to glucose uptake during fast growth and consumed once growth slows.</li>
+        <li>Antibody: non-growth-associated, <code>dP/dt = qP(T) · X</code>, with qP rising up to 1.7× at lower temperature.</li>
+        <li>Oxygen: uptake 0.3 mmol/L/h per million cells/mL. A controller raises k<sub>L</sub>a to hold 40% DO until it reaches its maximum; beyond that DO falls.</li>
+        <li>Feeds dilute every concentration in proportion to the added volume. Integrated with explicit Euler steps of 0.002 days.</li>
+      </ul>
+    </details>
+  </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const VMAX=1.6,STEP=0.05;
+const P={days:14,X0:0.4,G0:6,shift:false,shiftDay:5,Tshift:33,mode:'bolus',feed:4,feedG:100,feedStart:3,gset:4,kla:60,o2:false};
+const SCEN=[
+ ['Batch',{mode:'batch',shift:false,kla:60,o2:false}],
+ ['Fed-batch',{mode:'bolus',feed:4,shift:false,kla:60,o2:false}],
+ ['Fed-batch + temperature shift',{mode:'bolus',feed:4,shift:true,shiftDay:5,Tshift:33,kla:60,o2:false}],
+ ['Glucose control',{mode:'ctrl',gset:4,shift:true,shiftDay:5,Tshift:33,kla:60,o2:false}],
+ ['Oxygen-limited scale-up',{mode:'bolus',feed:4,shift:false,kla:8,o2:false}]];
+
+function sim(p){
+  const dt=0.002,every=Math.round(STEP/dt),out=[];
+  let t=0,X=p.X0,Xd=0,G=p.G0,L=0.2,P_=0,V=1,fed=0,over=false,nextB=p.feedStart;
+  for(let i=0;t<=p.days+1e-9;i++){
+    const T=(p.shift&&t>=p.shiftDay)?p.Tshift:37;
+    const fT=T>=37?1:Math.max(.3,.5+.5*(T-33)/4),qpT=T>=37?1:1+.7*(37-T)/4;
+    const OUR=0.3*X,Cs=0.21*(p.o2?4.7:1),Cset=0.21*.4,need=OUR/(Cs-Cset);
+    let DO,agit;
+    if(need<=p.kla){DO=40;agit=Math.max(.08,need/p.kla)}else{DO=Math.min(40,Math.max(0,(Cs-OUR/p.kla)/0.21*100));agit=1}
+    const mu=0.8*fT*G/(0.25+G)*3/(3+L)*DO/(3+DO)*(43/40)*Math.max(0,1-X/28);
+    const kd=(0.025+0.04/(0.08+G)+0.06*Math.max(0,L-2.5)+(DO<5?0.1*(5-DO):0)+0.002*t*t/14)*(T<37?.75:1);
+    const qG=mu/3+0.22*G/(0.2+G);
+    const lp=0.5*qG*(mu/0.8),lc=0.07*L/(L+0.3)*Math.max(0,1-mu/0.35);
+    const F=(p.mode==='cont'&&t>=p.feedStart&&V<VMAX)?p.feed/100:0;
+    if(i%every===0)out.push({t,X,via:100*X/(X+Xd),G,L,P:P_,V,DO,agit:100*agit,T,fed});
+    X+=dt*(mu-kd-F/V)*X;Xd+=dt*(kd*X-F/V*Xd);
+    G=Math.max(0,G+dt*(-qG*X+F/V*(p.feedG-G)));
+    L=Math.max(0,L+dt*((lp-lc)*X-F/V*L));
+    P_+=dt*(0.024*qpT*X-F/V*P_);
+    if(F){const dv=dt*F;V+=dv;fed+=dv;if(V>=VMAX)over=true}
+    let Vf=0;
+    if(p.mode==='bolus'&&t>=nextB-1e-9){Vf=p.feed/100;nextB+=1}
+    if(p.mode==='ctrl'&&t>=p.feedStart&&G<p.gset)Vf=V*(p.gset-G)/(p.feedG-p.gset);
+    if(Vf>0){if(V+Vf>VMAX){over=true;Vf=Math.max(0,VMAX-V)}if(Vf>0){const nv=V+Vf;G=(G*V+p.feedG*Vf)/nv;const r=V/nv;X*=r;Xd*=r;L*=r;P_*=r;V=nv;fed+=Vf}}
+    t+=dt;
+  }
+  let iv=0,pk=0,lac=0;for(const a of out){iv+=a.X*STEP;pk=Math.max(pk,a.X);lac=Math.max(lac,a.L)}
+  const f=out[out.length-1];
+  return{out,over,k:{tit:f.P,kg:f.P*f.V*2000/1000,pk,iv,via:f.via,lac}};
+}
+
+// ---------- settings UI ----------
+const FMT={feed:v=>v+'% of start volume',gset:v=>v+' g/L',feedG:v=>v+' g/L',feedStart:v=>'day '+v,shiftDay:v=>'day '+v,Tshift:v=>v+' °C',kla:v=>v+' per hour',X0:v=>v.toFixed(1)+' million cells/mL',G0:v=>v+' g/L',days:v=>v+' days'};
+let res,pin=null,day=14,playing=false;
+function syncUI(){
+  for(const k in FMT){$(k).value=P[k];$('v-'+k).textContent=FMT[k](+P[k])}
+  $('shift').checked=P.shift;$('o2').checked=P.o2;
+  for(const b of $('mode').children)b.setAttribute('aria-pressed',b.dataset.v===P.mode);
+  const on=(id,v)=>{$('w-'+id).classList.toggle('off',!v);$(id).disabled=!v};
+  on('feed',P.mode==='bolus'||P.mode==='cont');on('gset',P.mode==='ctrl');on('feedG',P.mode!=='batch');on('feedStart',P.mode!=='batch');
+  on('shiftDay',P.shift);on('Tshift',P.shift);
+  $('day').max=P.days;
+}
+function run(){
+  res=sim(P);if(day>P.days)day=P.days;syncUI();kpis();
+  const w=[];
+  if(res.over)w.push('The tank reached its maximum working volume (160% of the starting volume), so some feeds were cut short.');
+  if(Math.min(...res.out.map(a=>a.DO))<20)w.push('Dissolved oxygen fell below 20%: the culture needed more oxygen than the vessel can transfer.');
+  $('warn').style.display=w.length?'block':'none';$('warn').textContent=w.join(' ');
+}
+function markScen(i){for(const[j,b]of[...$('scen').children].entries())b.setAttribute('aria-pressed',j===i)}
+$('scen').innerHTML=SCEN.map(s=>`<button>${s[0]}</button>`).join('');
+[...$('scen').children].forEach((b,i)=>b.addEventListener('click',()=>{Object.assign(P,SCEN[i][1]);markScen(i);day=P.days;run()}));
+for(const k in FMT)$(k).addEventListener('input',e=>{P[k]=+e.target.value;markScen(-1);run()});
+$('shift').addEventListener('change',e=>{P.shift=e.target.checked;markScen(-1);run()});
+$('o2').addEventListener('change',e=>{P.o2=e.target.checked;markScen(-1);run()});
+$('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;P.mode=b.dataset.v;markScen(-1);run()});
+$('pin').addEventListener('click',()=>{pin=res;$('unpin').disabled=false;$('pinnote').innerHTML='<i></i>Pinned run shown dashed; changes are compared with it.';kpis()});
+$('unpin').addEventListener('click',()=>{pin=null;$('unpin').disabled=true;$('pinnote').textContent='Pin a run, change a setting, and the pinned run stays as a dashed line.';kpis()});
+
+function kpis(){
+  const k=res.k,b=pin&&pin.k;
+  const set=(id,v,txt,dec,unitless)=>{$('k-'+id).textContent=txt;const d=$('d-'+id);
+    if(!b){d.textContent='';d.className='';return}
+    const diff=v-b[id],pct=b[id]?100*diff/b[id]:0;
+    if(Math.abs(diff)<Math.pow(10,-dec)/2){d.textContent='same as pinned';d.className='';return}
+    d.textContent=(diff>0?'+':'−')+Math.abs(diff).toFixed(dec)+(unitless||'')+(Math.abs(pct)>=1&&id!=='via'?` (${diff>0?'+':'−'}${Math.abs(pct).toFixed(0)}%)`:'')+' vs pinned';
+    const good=id==='lac'?diff<0:diff>0;d.className=good?'up':'dn'};
+  set('tit',k.tit,k.tit.toFixed(2)+' g/L',2,' g/L');
+  set('kg',k.kg,k.kg.toFixed(1)+' kg',1,' kg');
+  set('pk',k.pk,k.pk.toFixed(1)+' M/mL',1);
+  set('iv',k.iv,Math.round(k.iv)+' M·d/mL',0);
+  set('via',k.via,Math.round(k.via)+'%',0,' pts');
+  set('lac',k.lac,k.lac.toFixed(1)+' g/L',1,' g/L');
+}
+
+// ---------- charts ----------
+const probe=document.createElement('i');probe.style.display='none';document.body.append(probe);
+const KEYS=['ink','mute','grid','line','vcd','glc','lac','tit','do','rose','base','panel'];
+const css=()=>{const o={};for(const k of KEYS){probe.style.color=`var(--${k})`;o[k]=getComputedStyle(probe).color}return o};
+function fit(cv){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);return[x,r.width,r.height]}
+const nice=m=>{const s=[1,2,2.5,5,10];const p=Math.pow(10,Math.floor(Math.log10(m)));for(const k of s)if(k*p>=m)return k*p;return 10*p};
+function chart(id,series,C,opt={}){
+  const[x,w,h]=fit($(id));x.clearRect(0,0,w,h);
+  const L=34,R=series.length>1?74:10,T=8,B=20,pw=w-L-R,ph=h-T-B,D=P.days;
+  let m=opt.max||0;if(!opt.max){for(const s of series){for(const a of res.out)m=Math.max(m,s.f(a));if(pin)for(const a of pin.out)m=Math.max(m,s.f(a))}m=nice(m*1.05||1)}
+  const X=t=>L+pw*t/D,Y=v=>T+ph*(1-v/m);
+  x.font='11px "Public Sans",system-ui,sans-serif';x.fillStyle=C.mute;x.strokeStyle=C.grid;x.lineWidth=1;
+  x.textAlign='center';x.textBaseline='top';
+  for(let d=0;d<=D;d+=2){x.beginPath();x.moveTo(X(d)+.5,T);x.lineTo(X(d)+.5,T+ph);x.stroke();x.fillText(d+(d===0?'':''),X(d),T+ph+5)}
+  x.textAlign='right';x.textBaseline='middle';
+  for(let i=0;i<=4;i++){const v=m*i/4;x.beginPath();x.moveTo(L,Y(v)+.5);x.lineTo(L+pw,Y(v)+.5);x.stroke();x.fillText(+v.toFixed(2),L-5,Y(v))}
+  if(opt.limit){x.strokeStyle=C.rose;x.setLineDash([2,3]);x.beginPath();x.moveTo(L,Y(opt.limit)+.5);x.lineTo(L+pw,Y(opt.limit)+.5);x.stroke();x.setLineDash([])}
+  if(opt.band){x.fillStyle=opt.band[2];x.globalAlpha=.1;x.fillRect(L,Y(opt.band[1]),pw,Y(opt.band[0])-Y(opt.band[1]));x.globalAlpha=1}
+  const draw=(data,s,ghost)=>{x.strokeStyle=ghost?C.base:s.c;x.lineWidth=ghost?1.5:2.25;x.setLineDash(ghost?[5,4]:[]);x.lineJoin='round';x.beginPath();data.forEach((a,k)=>{const px=X(a.t),py=Y(s.f(a));k?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();x.setLineDash([])};
+  if(pin)for(const s of series)draw(pin.out.filter(a=>a.t<=D),s,true);
+  for(const s of series)draw(res.out,s,false);
+  // cursor
+  const i=Math.min(res.out.length-1,Math.round(day/STEP)),a=res.out[i];
+  x.strokeStyle=C.ink;x.globalAlpha=.35;x.beginPath();x.moveTo(X(day)+.5,T);x.lineTo(X(day)+.5,T+ph);x.stroke();x.globalAlpha=1;
+  for(const s of series){x.fillStyle=s.c;x.beginPath();x.arc(X(a.t),Y(s.f(a)),3.5,0,7);x.fill()}
+  // labels in place for multi-series
+  if(series.length>1){x.textAlign='left';x.textBaseline='middle';x.font='600 11px "Public Sans",system-ui,sans-serif';
+    const end=res.out[res.out.length-1],lab=series.map(s=>({s,y:Y(s.f(end))})).sort((p,q)=>p.y-q.y);
+    for(let k=1;k<lab.length;k++)if(lab[k].y-lab[k-1].y<14)lab[k].y=lab[k-1].y+14;
+    for(const l of lab){x.fillStyle=l.s.c;x.fillText(l.s.n,L+pw+6,Math.min(T+ph,Math.max(T+4,l.y)))}}
+}
+function drawCharts(){
+  const C=css();
+  chart('c-vcd',[{f:a=>a.X,c:C.vcd}],C);
+  chart('c-via',[{f:a=>a.via,c:C.vcd}],C,{max:100});
+  chart('c-gl',[{f:a=>a.G,c:C.glc,n:'Glucose',at:.08},{f:a=>a.L,c:C.lac,n:'Lactate',at:.4}],C);
+  chart('c-tit',[{f:a=>a.P,c:C.tit}],C);
+  chart('c-do',[{f:a=>a.DO,c:C.do,n:'DO',at:0},{f:a=>a.agit,c:C.rose,n:'Agitation',at:.55}],C,{max:100});
+  chart('c-v',[{f:a=>a.V*100,c:C.rose}],C,{max:200,limit:160});
+}
+
+// ---------- vessel ----------
+const NC=240,cells=Array.from({length:NC},()=>({x:Math.random(),y:Math.random(),p:Math.random()*6.3}));
+$('cells').innerHTML=cells.map(()=>'<circle r="1.7" fill="#7a1f44"/>').join('');
+const cel=[...$('cells').children];
+const NB=22,bubs=Array.from({length:NB},(_,i)=>({x:Math.random(),p:i/NB,r:1.8+Math.random()*2}));
+$('bub').innerHTML=bubs.map(()=>'<circle fill="#ffffff" fill-opacity=".75" stroke="#ffffff" stroke-width=".5"/>').join('');
+const bub=[...$('bub').children];
+let ang=0,clock=0;
+function mix(a,b,t){return'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')+')'}
+function drawVessel(dt){
+  const i=Math.min(res.out.length-1,Math.round(day/STEP)),a=res.out[i];
+  const top=70,bot=332,hMax=bot-top-8,lh=hMax*(a.V/VMAX)*0.95,ly=bot-lh;
+  const liq=$('liq');liq.setAttribute('y',ly);liq.setAttribute('height',lh+10);
+  liq.setAttribute('fill',mix([246,184,204],[214,128,160],Math.min(1,a.X/25)));
+  const shown=Math.round(NC*Math.min(1,a.X/25)),dead=1-a.via/100;
+  clock+=dt;
+  cel.forEach((c,k)=>{const o=cells[k];if(k>=shown){c.setAttribute('opacity',0);return}
+    c.setAttribute('opacity',1);c.setAttribute('cx',82+o.x*136+Math.sin(clock*1.3+o.p)*2);c.setAttribute('cy',ly+6+o.y*(lh-10)+Math.cos(clock+o.p)*2);
+    c.setAttribute('fill',(k/NC)<dead*Math.min(1,a.X/25)?'#9a8f94':'#7a1f44')});
+  const spd=a.agit/100;
+  bub.forEach((c,k)=>{const o=bubs[k];if(k>=Math.round(NB*(.2+.8*spd))){c.setAttribute('opacity',0);return}
+    const ph=(o.p+clock*(.25+.5*spd))%1;c.setAttribute('opacity',1);c.setAttribute('r',o.r);c.setAttribute('cx',122+o.x*56+Math.sin(ph*9+k)*6);c.setAttribute('cy',326-ph*(326-ly))});
+  ang+=dt*(2+14*spd);const sx=Math.cos(ang);
+  for(const id of['imp1','imp2'])$(id).setAttribute('transform',`translate(150 0) scale(${sx.toFixed(3)} 1) translate(-150 0)`);
+  $('jacket').setAttribute('stroke',mix([74,143,224],[224,103,74],Math.max(0,Math.min(1,(a.T-31)/6))));
+  const feeding=P.mode!=='batch'&&i>0&&a.fed>res.out[Math.max(0,i-6)].fed+1e-6;
+  $('tube').setAttribute('stroke',feeding?'#c8335f':'#9aa3aa');
+  const fl=Math.max(0,1-a.fed/0.6);$('feedliq').setAttribute('height',35*fl);$('feedliq').setAttribute('y',28+35*(1-fl));
+  const R=[['Day',a.t.toFixed(1),''],['Temperature',a.T.toFixed(1),'°C'],['Viable cells',a.X.toFixed(1),'M/mL'],['Viability',a.via.toFixed(0),'%'],['Glucose',a.G.toFixed(2),'g/L'],['Lactate',a.L.toFixed(2),'g/L'],['Dissolved O₂',a.DO.toFixed(0),'%'],['Titer',a.P.toFixed(2),'g/L']];
+  $('read').innerHTML=R.map(r=>`<div><span>${r[0]}</span><b class="num">${r[1]}</b> <i>${r[2]}</i></div>`).join('');
+}
+
+// ---------- loop ----------
+let last=performance.now(),lastDay=-1,dirty=true;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(playing){day+=dt*1.2;if(day>=P.days){day=P.days;playing=false;$('playb').textContent='Play run'}$('day').value=day}
+  $('dayl').textContent='Day '+(+day).toFixed(day%1?1:0);
+  drawVessel(reduce?0:dt);
+  const key=day+'|'+JSON.stringify(P)+'|'+(pin?1:0)+'|'+document.documentElement.dataset.theme;
+  if(key!==lastDay||dirty){drawCharts();lastDay=key;dirty=false}
+  requestAnimationFrame(frame);
+}
+$('playb').addEventListener('click',()=>{if(playing){playing=false;$('playb').textContent='Play run';return}if(day>=P.days-.01)day=0;playing=true;$('playb').textContent='Pause'});
+$('day').addEventListener('input',e=>{day=+e.target.value;playing=false;$('playb').textContent='Play run'});
+const ro=new ResizeObserver(()=>{dirty=true});ro.observe(document.body);
+markScen(1);run();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
